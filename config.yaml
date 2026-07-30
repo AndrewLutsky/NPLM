@@ -1,0 +1,6 @@
+model:
+  initialization: kaiming_uniform_
+  V: 100000
+  m: 30
+  h: 10
+  n: 10
