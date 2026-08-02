@@ -25,10 +25,5 @@ def main():
 
     num_words = model['n']
 
-
-    
-    
-
-
 if __name__ == "__main__":
     main()

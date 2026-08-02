@@ -16,14 +16,11 @@ class NPLM(nn.Module):
         inp_Mat_C = torch.empty(config['V'] + 1, config['m'])
         mat_C = init_dict[config['initialization']](inp_Mat_C)
         feed_forward = torch.nn.Sequential(
-                                                torch.nn.Linear(config['h'], (config['n'] - 1) * config['m'], bias = True),
-                                                torch.nn.Tanh()
-                                           )
+            torch.nn.Linear(config['h'], (config['n'] - 1) * config['m'], bias = True),
+            torch.nn.Tanh()
+        )
 
         direct_connection = torch.nn.Linear(config['V'], (config['n'] - 1) * config['m'], bias=True)
-
-        
-
 
     def forward(self, inp_seq):
         # Encode the input sequence
