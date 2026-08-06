@@ -1,9 +1,9 @@
 model:
   initialization: kaiming_uniform_
-  m: 10
-  h: 10
-  n: 10
+  m: 60
+  h: 50
+  n: 5 
 
 train_size: 0.8
 test_size: 0.2
-seq_len: 10
+seq_len: 5
