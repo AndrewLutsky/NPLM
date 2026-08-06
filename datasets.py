@@ -2,6 +2,7 @@
 Datasets that I need...
 """
 
+from collections import Counter
 from nltk.corpus import brown
 import torch
 import torch.nn.functional as F
@@ -20,21 +21,29 @@ class NltkOHEDataset(Dataset):
         available in the corpus.
     """
 
-    def __init__(self, corpus, seq_len):
+    def __init__(self, corpus, seq_len, min_freq=3):
         self.corpus = corpus.words()
         self.seq_len = seq_len
-        self.words = sorted(set(self.corpus))
+        self._unk_token = "UNK"
+
+        counts = Counter(self.corpus)
+        frequent_words = sorted(word for word, c in counts.items() if c > min_freq)
+
+        self.words = frequent_words + [self._unk_token]
         self.word_to_idx = {word: idx for idx, word in enumerate(self.words)}
-        self.num_seqs = len(self.corpus) // seq_len
+        self.num_seqs = len(self.corpus) - seq_len + 1
 
     def __len__(self):
         return self.num_seqs
 
     def __getitem__(self, idx):
-        start = idx * self.seq_len
+        start = idx
         end = start + self.seq_len
         indices = torch.tensor(
-            [self.word_to_idx[word] for word in self.corpus[start:end]],
+            [
+                self.word_to_idx.get(word, self.word_to_idx["UNK"])
+                for word in self.corpus[start:end]
+            ],
             dtype=torch.long,
         )
         return F.one_hot(  # pylint: disable=not-callable

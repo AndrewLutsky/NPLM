@@ -11,6 +11,8 @@ from datasets import BrownOHEDataset
 from nplm import NPLM
 
 
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
 def load_config(file_path="config.yaml"):
     """Safely loads a YAML configuration file."""
     try:
@@ -24,6 +26,27 @@ def load_config(file_path="config.yaml"):
         return None
 
 
+def test_model(model,
+               test_loader,
+               loss_function,
+               ):
+    """Fxn for testing model"""
+    model.eval()
+    rolling_loss = 0.0
+    with torch.no_grad():
+        for i, data in enumerate(tqdm(test_loader)):
+            data = data.to(device)
+            output = model(
+                data[:,:-1,]
+            )
+            loss = loss_function(
+                output,
+                data[:,-1,],
+            )
+            rolling_loss += (loss.item() - rolling_loss) / (i + 1)
+            mlflow.log_metric("Testing Loss", rolling_loss, step=i)
+            mlflow.log_metric("Testing Perplexity", np.exp(rolling_loss), step=i)
+
 def main():
     """
     Main function/script for training custom NPLM
@@ -33,7 +56,6 @@ def main():
     mlflow.config.enable_system_metrics_logging()
     mlflow.config.set_system_metrics_sampling_interval(1)
     config = load_config()
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     dataset = BrownOHEDataset(config["seq_len"])
     model_config = config["model"]
@@ -55,15 +77,18 @@ def main():
     test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=1, shuffle=True)
 
     loss_function = torch.nn.CrossEntropyLoss()
-    optimizer = torch.optim.SGD(model.parameters(), lr=1e-4)
     others = [p for name, p in model.named_parameters() if "bias" not in name]
     bias_params = [p for name, p in model.named_parameters() if "bias" in name]
     optimizer = torch.optim.SGD(
         [
-            {"params": others, "weight_decay": 1e-8},
+            {"params": others, "weight_decay": 1e-4},
             {"params": bias_params, "weight_decay": 0},
         ],
         lr=1e-3,
+    )
+    lr_decay = 1e-8
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lr_lambda=lambda t: 1.0 / (1.0 + lr_decay * t)
     )
 
     for epoch in range(5):
@@ -82,6 +107,8 @@ def main():
             mlflow.log_metric("Training Perplexity", np.exp(loss.item()), step=step)
             loss.backward()
             optimizer.step()
+            scheduler.step()
+            mlflow.log_metric("Learning Rate", optimizer.param_groups[0]["lr"], step=step)
 
             # Run validation batch
             with torch.no_grad():
@@ -103,20 +130,7 @@ def main():
                 )
                 optimizer.zero_grad()
 
-    model.eval()
-    with torch.no_grad():
-        for i, data in enumerate(tqdm(test_loader)):
-            data = data.to(device)
-            optimizer.zero_grad()
-            output = model(
-                data[:,:-1,]
-            )
-            loss = loss_function(
-                output,
-                data[:,-1,],
-            )
-            mlflow.log_metric("Testing Loss", loss.item(), step=i)
-            mlflow.log_metric("Testing Perplexity", np.exp(loss.item()), step=i)
+    test_model(model, test_loader, loss_function)
 
 
 if __name__ == "__main__":
