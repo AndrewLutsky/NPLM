@@ -61,20 +61,38 @@ def main():
     model_config = config["model"]
     model_config["V"] = len(dataset.get_words())
     model = NPLM(model_config).to(device)
+    
+    corpus = list(brown.words())
+
+    train_corpus = corpus[:800_000]
+    val_corpus = corpus[800_000:1_000_000]
+    test_corpus = corpus[1_000_000:]
+    train_dataset = NltkOHEDataset(
+        corpus=train_corpus,
+        seq_len=config["seq_len"],
+        min_freq=config.get("min_freq", 3),
+    )
+
+    val_dataset = NltkOHEDataset(
+        corpus=val_corpus,
+        seq_len=config["seq_len"],
+        min_freq=config.get("min_freq", 3),
+    )
+    test_dataset = NltkOHEDataset(
+        corpus=test_corpus,
+        seq_len=config["seq_len"],
+        min_freq=config.get("min_freq", 3),
+    )
+
 
     mlflow.log_params(model_config)
-    train_dataset, val_dataset, test_dataset = torch.utils.data.random_split(
-        dataset,
-        [config['train_size'], config['val_size'], config['test_size']],  # change back to train_size and test_size,
-        generator=torch.Generator().manual_seed(42),
-    )
     print("loaded and initialized model!")
 
     train_loader = torch.utils.data.DataLoader(
-        train_dataset, batch_size=config['batch_size'], shuffle=True
+        train_dataset, batch_size=config['batch_size']
     )
-    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=config['batch_size'], shuffle=True)
-    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=config['batch_size'], shuffle=True)
+    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=config['batch_size'])
+    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=config['batch_size'])
 
     loss_function = torch.nn.CrossEntropyLoss()
     others = [p for name, p in model.named_parameters() if "bias" not in name]
@@ -111,8 +129,11 @@ def main():
             scheduler.step()
             if i % 10000 == 0:
                 mlflow.log_metric("Learning Rate", optimizer.param_groups[0]["lr"], step=step)
-                log_matrix(model.mat_c, artifact_file = "mat_c.png", step=i)
-                log_matrix(list(model.feed_forward.parameters())[0], artifact_file="mat_linear.png", step=i)
+
+                if model.feed_forward is not None:
+                    log_matrix(list(model.feed_forward.parameters())[0], artifact_file="mat_linear.png", step=i)
+                elif model.direct_connection is not None:
+                    log_matrix(list(model.direct_connection.parameters())[0], artifact_file="mat_linear.png", step=i)
 
             # Run validation batch
             with torch.no_grad():
@@ -134,7 +155,6 @@ def main():
                         "Validation Perplexity", np.exp(loss.item()), step=step
                     )
                     optimizer.zero_grad()
-
         mlflow.pytorch.log_model(pytorch_model = model, artifact_path=f"nplm_batch_1_epoch_{epoch}", serialization_format="pickle")
     test_model(model, test_loader, loss_function)
 
