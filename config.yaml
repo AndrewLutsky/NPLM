@@ -4,6 +4,8 @@ model:
   h: 50
   n: 5 
 
-train_size: 0.8
-test_size: 0.2
+train_size: 0.7
+val_size: 0.2
+test_size: 0.1
+batch_size: 1 
 seq_len: 5

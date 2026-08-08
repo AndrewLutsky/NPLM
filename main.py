@@ -9,7 +9,7 @@ import mlflow
 import numpy as np
 from datasets import BrownOHEDataset
 from nplm import NPLM
-
+from custom_logging import log_matrix
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -65,16 +65,16 @@ def main():
     mlflow.log_params(model_config)
     train_dataset, val_dataset, test_dataset = torch.utils.data.random_split(
         dataset,
-        [0.7, 0.2, 0.1],  # change back to train_size and test_size,
+        [config['train_size'], config['val_size'], config['test_size']],  # change back to train_size and test_size,
         generator=torch.Generator().manual_seed(42),
     )
     print("loaded and initialized model!")
 
     train_loader = torch.utils.data.DataLoader(
-        train_dataset, batch_size=1, shuffle=True
+        train_dataset, batch_size=config['batch_size'], shuffle=True
     )
-    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=1, shuffle=True)
-    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=1, shuffle=True)
+    val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=config['batch_size'], shuffle=True)
+    test_loader = torch.utils.data.DataLoader(test_dataset, batch_size=config['batch_size'], shuffle=True)
 
     loss_function = torch.nn.CrossEntropyLoss()
     others = [p for name, p in model.named_parameters() if "bias" not in name]
@@ -91,7 +91,7 @@ def main():
         optimizer, lr_lambda=lambda t: 1.0 / (1.0 + lr_decay * t)
     )
 
-    for epoch in range(5):
+    for epoch in range(20):
         for i, data in enumerate(tqdm(train_loader)):
             data = data.to(device)
             optimizer.zero_grad()
@@ -103,33 +103,39 @@ def main():
                 data[:,-1,],
             )
             step = epoch * len(train_loader) + i
-            mlflow.log_metric("Training Loss", loss.item(), step=step)
-            mlflow.log_metric("Training Perplexity", np.exp(loss.item()), step=step)
+            if i % 10000 == 0:
+                mlflow.log_metric("Training Loss", loss.item(), step=step)
+                mlflow.log_metric("Training Perplexity", np.exp(loss.item()), step=step)
             loss.backward()
             optimizer.step()
             scheduler.step()
-            mlflow.log_metric("Learning Rate", optimizer.param_groups[0]["lr"], step=step)
+            if i % 10000 == 0:
+                mlflow.log_metric("Learning Rate", optimizer.param_groups[0]["lr"], step=step)
+                log_matrix(model.mat_c, artifact_file = "mat_c.png", step=i)
+                log_matrix(list(model.feed_forward.parameters())[0], artifact_file="mat_linear.png", step=i)
 
             # Run validation batch
             with torch.no_grad():
-                data = next(iter(val_loader))
-                data = data.to(device)
-                optimizer.zero_grad()
-                val_output = model(
-                    data[:,:-1,]
-                )
+                if (i % 10000 == 0):
+                    data = next(iter(val_loader))
+                    data = data.to(device)
+                    optimizer.zero_grad()
+                    val_output = model(
+                        data[:,:-1,]
+                    )
 
-                loss = loss_function(
-                    val_output,
-                    data[:,-1,],
-                )
-                step = epoch * len(train_loader) + i
-                mlflow.log_metric("Validation Loss", loss.item(), step=step)
-                mlflow.log_metric(
-                    "Validation Perplexity", np.exp(loss.item()), step=step
-                )
-                optimizer.zero_grad()
+                    loss = loss_function(
+                        val_output,
+                        data[:,-1,],
+                    )
+                    step = epoch * len(train_loader) + i
+                    mlflow.log_metric("Validation Loss", loss.item(), step=step)
+                    mlflow.log_metric(
+                        "Validation Perplexity", np.exp(loss.item()), step=step
+                    )
+                    optimizer.zero_grad()
 
+        mlflow.pytorch.log_model(pytorch_model = model, artifact_path=f"nplm_batch_1_epoch_{epoch}", serialization_format="pickle")
     test_model(model, test_loader, loss_function)
 
 
