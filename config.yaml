@@ -1,11 +1,15 @@
 model:
   initialization: kaiming_uniform_
   m: 60
-  h: 50
+  h: 0 
   n: 5 
+  direct: True
+  mix: False
 
 train_size: 0.7
 val_size: 0.2
 test_size: 0.1
 batch_size: 1 
 seq_len: 5
+trigram: False
+c: 0 
